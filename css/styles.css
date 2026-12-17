@@ -5,8 +5,9 @@
    ========================================================================= */
 
 :root {
-  --bg: #faf9f6;           /* off-white */
+  --bg: #ecebe6;           /* fundo levemente mais escuro que a cartela */
   --paper: #ffffff;
+  --surface: #faf9f6;      /* células (off-white) */
   --line: #e2dfd8;         /* bordas discretas */
   --line-strong: #c9c5bc;
   --ink: #2b2b2b;          /* grafite */
@@ -138,6 +139,7 @@ body {
   border: 1px solid var(--line);
   border-radius: calc(var(--radius) + 4px);
   padding: calc(var(--gap) * 0.75);
+  box-shadow: 0 1px 2px rgba(43, 43, 43, 0.06), 0 10px 28px -12px rgba(43, 43, 43, 0.22);
 }
 
 .card.is-new {
@@ -189,7 +191,7 @@ body {
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--paper);
+  background: var(--surface);
   color: var(--ink);
   font: inherit;
   font-size: calc(var(--cell) * 0.42);
@@ -203,11 +205,24 @@ body {
   transition: transform 120ms ease, background-color 150ms ease, border-color 150ms ease;
 }
 
-.cell--b { --mark: var(--col-b); }
-.cell--i { --mark: var(--col-i); }
-.cell--n { --mark: var(--ink); }
-.cell--g { --mark: var(--col-g); }
-.cell--o { --mark: var(--col-o); --mark-text: var(--ink); }
+/* Faixa discreta com a cor da coluna, para orientação visual. */
+.cell::before {
+  content: "";
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  bottom: 9%;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--tint);
+  opacity: 0.85;
+}
+
+.cell--b { --mark: var(--col-b); --tint: var(--col-b); }
+.cell--i { --mark: var(--col-i); --tint: var(--col-i); }
+.cell--n { --mark: var(--ink); --tint: #a3a099; }
+.cell--g { --mark: var(--col-g); --tint: var(--col-g); }
+.cell--o { --mark: var(--col-o); --mark-text: var(--ink); --tint: #d4a900; }
 
 @media (hover: hover) {
   .cell:hover { border-color: var(--line-strong); background: #f6f5f1; }
@@ -234,6 +249,8 @@ body {
 
 .cell.is-marked .cell__num { color: var(--mark-text); }
 
+.cell.is-marked::before { opacity: 0; }
+
 .cell__check {
   position: absolute;
   top: 3%;
@@ -258,7 +275,10 @@ body {
   cursor: default;
   align-content: center;
   border: 2px solid var(--ink);
+  background: var(--paper);
 }
+
+.cell--free::before { display: none; }
 
 .cell--free::after {
   content: "";
