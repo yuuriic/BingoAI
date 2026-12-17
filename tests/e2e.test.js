@@ -395,6 +395,8 @@ for (const vp of VIEWPORTS) {
 test('acessibilidade do diálogo de confirmação aberto', async () => {
   const { context, page, errors } = await open({ mobile: true });
   await page.tap('#btn-new');
+  // Aguarda o fim da animação de entrada para medir o contraste final.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState === 'finished'));
   await page.addScriptTag({ content: AXE });
   const axe = await page.evaluate(() => window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } }));
   assert.deepEqual(axe.violations.map((v) => v.id), []);
