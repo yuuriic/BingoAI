@@ -166,3 +166,69 @@ test('marcar, desmarcar e limpar; espaço livre sempre marcado', () => {
   assert.deepEqual(m.list(), [12]);
   assert.throws(() => m.toggle(25), RangeError);
 });
+
+/* ---------- Persistência ---------- */
+
+function memoryStorage() {
+  const data = new Map();
+  return {
+    getItem: (k) => (data.has(k) ? data.get(k) : null),
+    setItem: (k, v) => data.set(k, String(v)),
+    removeItem: (k) => data.delete(k),
+    data
+  };
+}
+
+test('createMarks aceita marcações iniciais e ignora índices inválidos', () => {
+  const m = B.createMarks([0, 5, 99, -1, 1.5, 'x']);
+  assert.deepEqual(m.list(), [0, 5, 12]);
+});
+
+test('salvar e carregar preserva números e marcações', () => {
+  const s = memoryStorage();
+  const card = B.generateCard();
+  assert.equal(B.saveState(s, card, [0, 7, 12, 24]), true);
+  const loaded = B.loadState(s);
+  assert.deepEqual(loaded.card, card);
+  assert.deepEqual(loaded.marked, [0, 7, 12, 24]);
+});
+
+test('o espaço livre é sempre incluído ao carregar', () => {
+  const card = B.generateCard();
+  assert.deepEqual(B.parseState(B.serializeState(card, [3])).marked, [3, 12]);
+});
+
+test('dados inválidos são rejeitados e removidos do armazenamento', () => {
+  const card = B.generateCard();
+  const bad = card.map((r) => r.slice());
+  bad[0][0] = bad[1][0];
+  const cases = [
+    null, '', '{', 'null', '[]', '"texto"',
+    JSON.stringify({ v: 2, card, marked: [] }),
+    JSON.stringify({ v: 1, card: bad, marked: [] }),
+    JSON.stringify({ v: 1, card, marked: 'x' }),
+    JSON.stringify({ v: 1, card, marked: [25] }),
+    JSON.stringify({ v: 1, card, marked: [1, 1] }),
+    JSON.stringify({ v: 1, card: [[1, 2, 3]], marked: [] })
+  ];
+  cases.forEach((raw) => assert.equal(B.parseState(raw), null, String(raw)));
+
+  const s = memoryStorage();
+  s.setItem(B.STORAGE_KEY, '{corrompido');
+  assert.equal(B.loadState(s), null);
+  assert.equal(s.getItem(B.STORAGE_KEY), null, 'dado corrompido é descartado');
+});
+
+test('falhas do armazenamento não interrompem o funcionamento', () => {
+  const throwing = {
+    getItem() { throw new Error('bloqueado'); },
+    setItem() { throw new Error('cota excedida'); },
+    removeItem() { throw new Error('bloqueado'); }
+  };
+  assert.equal(B.loadState(throwing), null);
+  assert.equal(B.saveState(throwing, B.generateCard(), [12]), false);
+  assert.equal(B.loadState(null), null);
+  assert.equal(B.saveState(null, B.generateCard(), [12]), false);
+  // Em Node não existe sessionStorage: deve devolver null sem lançar erro.
+  assert.equal(B.getSessionStorage(), null);
+});

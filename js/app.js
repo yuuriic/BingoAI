@@ -1,6 +1,7 @@
 /*!
  * BingoAI — cartela digital de bingo (75 bolas).
- * JavaScript puro, sem dependências, sem armazenamento e sem rede.
+ * JavaScript puro, sem dependências e sem rede.
+ * A cartela e as marcações da aba atual ficam no sessionStorage (sobrevivem ao recarregar).
  *
  * O arquivo tem duas partes:
  *  1. Núcleo (funções puras): geração e validação das cartelas, estado das marcações.
@@ -140,8 +141,11 @@
    * Estado das marcações (somente em memória).
    * O espaço livre está sempre marcado e não pode ser desmarcado.
    */
-  function createMarks() {
+  function createMarks(initial) {
     var marked = new Set([FREE_INDEX]);
+    (initial || []).forEach(function (i) {
+      if (Number.isInteger(i) && i >= 0 && i < SIZE * SIZE) marked.add(i);
+    });
     return {
       isMarked: function (i) { return marked.has(i); },
       toggle: function (i) {
@@ -154,6 +158,74 @@
       count: function () { return marked.size; },
       list: function () { return Array.from(marked).sort(function (a, b) { return a - b; }); }
     };
+  }
+
+  /* ---------- Persistência (sessionStorage) ---------- */
+
+  var STORAGE_KEY = 'bingoai:cartela';
+  var STORAGE_VERSION = 1;
+
+  /** Serializa cartela + marcações. */
+  function serializeState(card, markedList) {
+    return JSON.stringify({ v: STORAGE_VERSION, card: card, marked: markedList });
+  }
+
+  /**
+   * Interpreta o conteúdo salvo. Devolve { card, marked } ou null quando
+   * o dado estiver ausente, corrompido ou não respeitar as regras da cartela.
+   */
+  function parseState(raw) {
+    if (typeof raw !== 'string' || raw === '') return null;
+    var data;
+    try { data = JSON.parse(raw); } catch (e) { return null; }
+    if (!data || typeof data !== 'object' || data.v !== STORAGE_VERSION) return null;
+    if (validateCard(data.card).length !== 0) return null;
+    if (!Array.isArray(data.marked)) return null;
+    var seen = {};
+    for (var k = 0; k < data.marked.length; k++) {
+      var i = data.marked[k];
+      if (!Number.isInteger(i) || i < 0 || i >= SIZE * SIZE || seen[i]) return null;
+      seen[i] = true;
+    }
+    seen[FREE_INDEX] = true;
+    var marked = Object.keys(seen).map(Number).sort(function (a, b) { return a - b; });
+    return { card: data.card, marked: marked };
+  }
+
+  /** Obtém o sessionStorage se estiver disponível e gravável; caso contrário, null. */
+  function getSessionStorage() {
+    try {
+      var s = root.sessionStorage;
+      if (!s) return null;
+      var probe = STORAGE_KEY + ':teste';
+      s.setItem(probe, '1');
+      s.removeItem(probe);
+      return s;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function loadState(storage) {
+    if (!storage) return null;
+    try {
+      var state = parseState(storage.getItem(STORAGE_KEY));
+      if (!state) storage.removeItem(STORAGE_KEY);
+      return state;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** Grava o estado; falhas (cota, modo privado) são ignoradas sem afetar o jogo. */
+  function saveState(storage, card, markedList) {
+    if (!storage) return false;
+    try {
+      storage.setItem(STORAGE_KEY, serializeState(card, markedList));
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   var core = {
@@ -170,7 +242,13 @@
     generateDifferentCard: generateDifferentCard,
     cardSignature: cardSignature,
     validateCard: validateCard,
-    createMarks: createMarks
+    createMarks: createMarks,
+    STORAGE_KEY: STORAGE_KEY,
+    serializeState: serializeState,
+    parseState: parseState,
+    getSessionStorage: getSessionStorage,
+    loadState: loadState,
+    saveState: saveState
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -202,8 +280,13 @@
     var btnClear = document.getElementById('btn-clear');
     var btnNew = document.getElementById('btn-new');
 
-    var card = generateCard();
-    var marks = createMarks();
+    var storage = getSessionStorage();
+    var saved = loadState(storage);
+    var card = saved ? saved.card : generateCard();
+    var marks = createMarks(saved ? saved.marked : []);
+
+    function persist() { saveState(storage, card, marks.list()); }
+    if (!saved) persist();
     var buttons = [];
 
     function announce(text) {
@@ -262,6 +345,7 @@
       if (!btn || !board.contains(btn)) return;
       var i = Number(btn.dataset.index);
       var on = marks.toggle(i);
+      persist();
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       btn.classList.toggle('is-marked', on);
       btn.classList.remove('is-animating');
@@ -350,6 +434,7 @@
         confirmLabel: 'Limpar',
         onConfirm: function () {
           marks.clear();
+          persist();
           syncMarks();
           announce('Cartela limpa. Os números foram mantidos.');
         }
@@ -364,6 +449,7 @@
         onConfirm: function () {
           card = generateDifferentCard(card);
           marks.clear();
+          persist();
           render();
           board.classList.remove('is-new');
           void board.offsetWidth;

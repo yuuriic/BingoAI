@@ -101,21 +101,87 @@ test('gera automaticamente uma cartela válida ao abrir a página', async () => 
   await context.close();
 });
 
-test('recarregar gera nova cartela e nada é armazenado no navegador', async () => {
+test('recarregar mantém números e marcações; usa só sessionStorage', async () => {
   const { context, page, errors } = await open();
   const a = await getCard(page);
-  await page.locator('#board button.cell').first().click();
+  await page.locator('#board button.cell').nth(0).click();
+  await page.locator('#board button.cell').nth(9).click();
+  await page.locator('#board button.cell').nth(9).click(); // desmarca
+  await page.locator('#board button.cell').nth(20).click();
+  const markedBefore = await page.evaluate(() => window.BingoAI.debug.getMarked());
+
   await page.reload();
   await page.waitForSelector('#board button.cell');
-  const b = await getCard(page);
-  assert.notDeepEqual(a, b);
-  assert.equal(await pressedCount(page), 0);
+  assert.deepEqual(await getCard(page), a, 'mesmos números após recarregar');
+  assert.deepEqual(await page.evaluate(() => window.BingoAI.debug.getMarked()), markedBefore);
+  assert.equal(await pressedCount(page), 2);
+  assert.equal(await page.locator('#board button.cell').nth(0).getAttribute('aria-pressed'), 'true');
+
   const storage = await page.evaluate(() => ({
     local: localStorage.length,
-    session: sessionStorage.length,
+    session: Object.keys(sessionStorage),
     cookie: document.cookie
   }));
-  assert.deepEqual(storage, { local: 0, session: 0, cookie: '' });
+  assert.deepEqual(storage, { local: 0, session: ['bingoai:cartela'], cookie: '' });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('limpar e gerar nova cartela também persistem após recarregar', async () => {
+  const { context, page, errors } = await open();
+  const first = await getCard(page);
+  await markSome(page, [1, 2, 3]);
+  await page.click('#btn-clear');
+  await page.click('#confirm-ok');
+  await page.reload();
+  await page.waitForSelector('#board button.cell');
+  assert.deepEqual(await getCard(page), first, 'números preservados após limpar + recarregar');
+  assert.equal(await pressedCount(page), 0);
+
+  await markSome(page, [4]);
+  await page.click('#btn-new');
+  await page.click('#confirm-ok');
+  const second = await getCard(page);
+  assert.notDeepEqual(second, first);
+  await page.reload();
+  await page.waitForSelector('#board button.cell');
+  assert.deepEqual(await getCard(page), second, 'nova cartela mantida após recarregar');
+  assert.equal(await pressedCount(page), 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('dados inválidos no sessionStorage geram uma cartela nova válida', async () => {
+  const B = require('../js/app.js');
+  for (const raw of ['{corrompido', JSON.stringify({ v: 1, card: [[1]], marked: [] }), JSON.stringify({ v: 1, card: B.generateCard(), marked: [99] })]) {
+    const { context, page, errors } = await open();
+    await page.evaluate((v) => sessionStorage.setItem('bingoai:cartela', v), raw);
+    await page.reload();
+    await page.waitForSelector('#board button.cell');
+    assert.deepEqual(B.validateCard(await getCard(page)), []);
+    assert.equal(await pressedCount(page), 0);
+    const saved = await page.evaluate(() => sessionStorage.getItem('bingoai:cartela'));
+    assert.ok(B.parseState(saved), 'estado válido regravado');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('funciona normalmente quando o sessionStorage está indisponível', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(() => {
+    Object.defineProperty(window, 'sessionStorage', { get() { throw new Error('bloqueado'); } });
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(baseURL);
+  await page.waitForSelector('#board button.cell');
+  await page.locator('#board button.cell').first().click();
+  assert.equal(await pressedCount(page), 1);
+  await page.click('#btn-new');
+  await page.click('#confirm-ok');
+  assert.equal(await pressedCount(page), 0);
   assert.deepEqual(errors, []);
   await context.close();
 });
