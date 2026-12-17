@@ -530,6 +530,6 @@ body {
 }
 
 /* Botões proporcionais em telas grandes. */
-@media (min-width: 768px) and (min-height: 700px) {
+@media (min-width: 768px) and (min-height: 860px) {
   .btn { min-height: 3.6rem; font-size: 1.15rem; padding-inline: 1.5rem; }
 }
